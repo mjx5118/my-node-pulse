@@ -1,0 +1,1821 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NodePulse — GitHub 节点聚合与自动测速工作台</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+    .tab-btn { transition: all 0.15s ease; }
+    .tab-btn.active {
+      background-color: #ffffff;
+      color: #4f46e5;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    .badge-vless { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .badge-vmess { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+    .badge-trojan { background: #fdf2f8; color: #be185d; border: 1px solid #fbcfe8; }
+    .badge-ss { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .badge-hysteria2 { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .badge-tuic { background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; }
+    .badge-other { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin-slow { animation: spin 1s linear infinite; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="activity" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900">NodePulse</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+              每日自动同步
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">GitHub 节点聚合、延迟检测与失效自动清理</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnSyncAll" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          <span>立即同步</span>
+        </button>
+        <button id="btnTestAll" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-brand-600 text-white hover:bg-brand-700 shadow-sm transition">
+          <i data-lucide="zap" class="w-4 h-4"></i>
+          <span>全量测速</span>
+        </button>
+        <button id="btnOpenExport" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>导出订阅</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 flex-1 space-y-5">
+
+    <!-- KPI Row -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">当前可用节点</p>
+          <p id="kpiActiveCount" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+          <p id="kpiSourceCount" class="text-[11px] text-slate-500 mt-1">来自 0 个订阅源</p>
+        </div>
+        <div class="w-9 h-9 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
+          <i data-lucide="server" class="w-4 h-4"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">平均检测延迟</p>
+          <p id="kpiAvgLatency" class="text-2xl font-bold text-slate-900 mt-1">—</p>
+          <p id="kpiHealthyRatio" class="text-[11px] text-slate-500 mt-1">等待首次测速</p>
+        </div>
+        <div class="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <i data-lucide="gauge" class="w-4 h-4"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">已自动移除失效</p>
+          <p id="kpiRemovedCount" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+          <button id="btnJumpRemoved" class="text-[11px] text-brand-600 hover:underline mt-1 font-medium">查看/恢复记录</button>
+        </div>
+        <div class="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">下次每日自动更新</p>
+          <p id="kpiCountdown" class="text-xl sm:text-2xl font-bold text-slate-900 mt-1 mono">--:--:--</p>
+          <p id="kpiAutoState" class="text-[11px] text-slate-500 mt-1">每日 03:00 自动执行</p>
+        </div>
+        <div class="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+          <i data-lucide="clock" class="w-4 h-4"></i>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tabs Switcher -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex bg-slate-200/70 p-1 rounded-xl gap-1 overflow-x-auto max-w-full">
+        <button data-tab="nodes" class="tab-btn active inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 whitespace-nowrap">
+          <i data-lucide="list" class="w-4 h-4"></i>
+          <span>节点列表</span>
+        </button>
+        <button data-tab="sources" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 whitespace-nowrap">
+          <i data-lucide="github" class="w-4 h-4"></i>
+          <span>订阅源与自动更新</span>
+        </button>
+        <button data-tab="removed" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 whitespace-nowrap">
+          <i data-lucide="archive" class="w-4 h-4"></i>
+          <span>已移除节点</span>
+          <span id="badgeRemovedTab" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-slate-300/70 text-slate-700">0</span>
+        </button>
+        <button data-tab="deploy" class="tab-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 whitespace-nowrap">
+          <i data-lucide="workflow" class="w-4 h-4"></i>
+          <span>GitHub Actions 部署</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs text-slate-600 bg-white border border-slate-200 px-3 py-1.5 rounded-lg">
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input id="quickAutoRemove" type="checkbox" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+          <span>测速后自动移除失败节点</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Undo Bar (shown after auto-removal) -->
+    <div id="undoBar" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        <i data-lucide="info" class="w-4 h-4 text-amber-600 shrink-0"></i>
+        <span id="undoText">已自动移除 0 个检测失败的节点。</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnUndoLast" class="px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 font-medium text-xs transition">撤销移除</button>
+        <button id="btnDismissUndo" class="text-amber-700 hover:text-amber-900 text-xs">关闭</button>
+      </div>
+    </div>
+
+    <!-- Test Progress Bar -->
+    <div id="progressWrap" class="hidden bg-white border border-slate-200 rounded-xl p-3 space-y-1.5">
+      <div class="flex items-center justify-between text-xs">
+        <span id="progressLabel" class="font-medium text-slate-700">正在检测节点延迟...</span>
+        <span id="progressCount" class="mono text-slate-500">0 / 0</span>
+      </div>
+      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div id="progressFill" class="h-full bg-brand-600 rounded-full transition-all duration-200" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- TAB: NODES -->
+    <section id="panel-nodes" class="space-y-4">
+      <!-- Filter & Actions Toolbar -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
+        <div class="flex flex-col md:flex-row md:items-center gap-3 justify-between">
+          <div class="relative flex-1 max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="searchInput" type="text" placeholder="搜索节点名称、地址、地区或来源..." class="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500" />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="statusFilter" class="text-xs sm:text-sm rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:border-brand-500">
+              <option value="all">全部状态</option>
+              <option value="ok">正常</option>
+              <option value="failed">超时 / 失败</option>
+              <option value="untested">未检测</option>
+            </select>
+            <select id="sortSelect" class="text-xs sm:text-sm rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:border-brand-500">
+              <option value="default">默认排序</option>
+              <option value="lat_asc">延迟从低到高</option>
+              <option value="lat_desc">延迟从高到低</option>
+              <option value="proto">按协议分组</option>
+            </select>
+            <button id="btnOpenImport" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>导入节点</span>
+            </button>
+            <button id="btnCleanFailedNow" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+              <i data-lucide="eraser" class="w-4 h-4"></i>
+              <span>清理失败节点</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5" id="protocolPills">
+          <!-- rendered by JS -->
+        </div>
+      </div>
+
+      <!-- Transparency notice + Chart -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-indigo-50/70 border border-indigo-100 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-indigo-900">
+          <i data-lucide="shield-alert" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
+          <div class="space-y-1">
+            <p class="font-medium">检测模式说明（纯前端演示 vs 真实后端探测）</p>
+            <p class="text-indigo-800/90 leading-relaxed">
+              浏览器安全限制下无法直接发起原始 TCP / ICMP Ping 探测代理服务器端口，因此本页默认使用<span class="font-semibold">模拟延迟探测模式</span>方便测试筛选与自动清理流程；如需对 GitHub 源进行<span class="font-semibold">每日定时抓取 + 真实 TCP 握手测速</span>并自动剔除死链，可切换至「GitHub Actions 部署」复制现成工作流。
+            </p>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold text-slate-700">延迟分布概览</span>
+            <span id="chartSummary" class="text-[11px] text-slate-400">当前列表</span>
+          </div>
+          <div class="relative h-28">
+            <canvas id="latencyChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nodes Table -->
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-4 font-semibold">节点名称 / 来源</th>
+                <th class="py-3 px-3 font-semibold">协议</th>
+                <th class="py-3 px-3 font-semibold">服务器地址</th>
+                <th class="py-3 px-3 font-semibold">延迟状态</th>
+                <th class="py-3 px-4 font-semibold text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="nodesTableBody" class="divide-y divide-slate-100 text-sm">
+              <!-- rendered by JS -->
+            </tbody>
+          </table>
+        </div>
+        <div id="nodesEmpty" class="hidden py-12 px-4 text-center text-slate-500">
+          <i data-lucide="inbox" class="w-8 h-8 mx-auto text-slate-300 mb-2"></i>
+          <p class="text-sm font-medium text-slate-700">没有符合条件的节点</p>
+          <p class="text-xs text-slate-400 mt-1">可以切换筛选条件、导入节点链接，或在「订阅源与自动更新」中同步 GitHub 源。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: SOURCES & AUTO-UPDATE -->
+    <section id="panel-sources" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Settings Card -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div class="flex items-center gap-2">
+            <i data-lucide="settings-2" class="w-4 h-4 text-brand-600"></i>
+            <h2 class="text-sm font-semibold text-slate-900">自动更新与清理规则</h2>
+          </div>
+
+          <div class="space-y-3.5 text-sm">
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <p class="font-medium text-slate-800 text-xs sm:text-sm">开启每日自动更新</p>
+                <p class="text-[11px] text-slate-500">页面打开时按计划时间检查并同步</p>
+              </div>
+              <input id="cfgAutoUpdate" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+            </label>
+
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="font-medium text-slate-800 text-xs sm:text-sm">每日同步时间</p>
+                <p class="text-[11px] text-slate-500">本地时间（同时用于生成 Actions Cron）</p>
+              </div>
+              <input id="cfgUpdateTime" type="time" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs sm:text-sm mono focus:outline-none focus:border-brand-500" />
+            </div>
+
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <p class="font-medium text-slate-800 text-xs sm:text-sm">同步后自动测速</p>
+                <p class="text-[11px] text-slate-500">拉取新节点后立即发起延迟检测</p>
+              </div>
+              <input id="cfgTestAfterSync" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+            </label>
+
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <p class="font-medium text-slate-800 text-xs sm:text-sm">自动移除失败节点</p>
+                <p class="text-[11px] text-slate-500">检测失败或超阈值的服务器移入回收站</p>
+              </div>
+              <input id="cfgAutoRemove" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+            </label>
+
+            <div class="space-y-1.5 pt-1">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-slate-700">超时阈值（超过即判定失败）</span>
+                <span id="cfgThresholdLabel" class="mono font-semibold text-brand-600">800 ms</span>
+              </div>
+              <input id="cfgThreshold" type="range" min="200" max="2000" step="50" value="800" class="w-full accent-brand-600" />
+              <div class="flex justify-between text-[10px] text-slate-400">
+                <span>200 ms</span>
+                <span>1000 ms</span>
+                <span>2000 ms</span>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-1">
+              <div class="flex justify-between">
+                <span>上次同步时间：</span>
+                <span id="lblLastSync" class="mono text-slate-700">未同步</span>
+              </div>
+              <div class="flex justify-between">
+                <span>上次自动清理：</span>
+                <span id="lblLastClean" class="mono text-slate-700">暂无记录</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GitHub Sources Manager -->
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="git-branch" class="w-4 h-4 text-brand-600"></i>
+              <h2 class="text-sm font-semibold text-slate-900">GitHub 订阅源管理</h2>
+            </div>
+            <button id="btnResetDemo" class="text-xs text-slate-500 hover:text-brand-600 transition">恢复示例数据</button>
+          </div>
+
+          <form id="addSourceForm" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <input id="newSourceName" type="text" placeholder="源名称（如：备用订阅）" class="sm:col-span-3 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:border-brand-500" />
+            <input id="newSourceUrl" type="url" placeholder="https://raw.githubusercontent.com/user/repo/main/nodes.txt" class="sm:col-span-7 rounded-lg border border-slate-200 px-3 py-1.5 text-sm mono focus:outline-none focus:border-brand-500" />
+            <button type="submit" class="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium bg-brand-600 text-white hover:bg-brand-700 transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>添加源</span>
+            </button>
+          </form>
+
+          <p class="text-[11px] text-slate-500">
+            提示：请使用 <span class="mono bg-slate-100 px-1 rounded">https://raw.githubusercontent.com/...</span> 等支持公开访问的 HTTPS 链接；若对方仓库未开放浏览器跨域访问，可将其填入「GitHub Actions 部署」中由云端定时拉取。
+          </p>
+
+          <div id="sourcesList" class="space-y-2.5">
+            <!-- rendered by JS -->
+          </div>
+
+          <!-- Sync Log -->
+          <div class="pt-3 border-t border-slate-100">
+            <h3 class="text-xs font-semibold text-slate-700 mb-2">最近同步日志</h3>
+            <div id="syncLogBox" class="bg-slate-900 text-slate-200 rounded-lg p-3 text-[11px] mono max-h-36 overflow-y-auto space-y-1">
+              <!-- rendered by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: REMOVED -->
+    <section id="panel-removed" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-900">已移除服务器回收站</h2>
+          <p class="text-xs text-slate-500 mt-0.5">延迟检测失败、超时或手动删除的节点会暂存在这里，支持随时恢复。</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnRestoreAll" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 transition">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            <span>全部恢复</span>
+          </button>
+          <button id="btnEmptyTrash" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+            <i data-lucide="trash" class="w-4 h-4"></i>
+            <span>清空记录</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-4 font-semibold">节点名称</th>
+                <th class="py-3 px-3 font-semibold">协议</th>
+                <th class="py-3 px-3 font-semibold">地址</th>
+                <th class="py-3 px-3 font-semibold">移除原因</th>
+                <th class="py-3 px-3 font-semibold">移除时间</th>
+                <th class="py-3 px-4 font-semibold text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="removedTableBody" class="divide-y divide-slate-100 text-sm">
+              <!-- rendered by JS -->
+            </tbody>
+          </table>
+        </div>
+        <div id="removedEmpty" class="hidden py-12 px-4 text-center text-slate-500">
+          <i data-lucide="check-circle-2" class="w-8 h-8 mx-auto text-emerald-300 mb-2"></i>
+          <p class="text-sm font-medium text-slate-700">回收站为空</p>
+          <p class="text-xs text-slate-400 mt-1">目前没有因延迟检测失败而自动移除的节点。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: GITHUB ACTIONS DEPLOY -->
+    <section id="panel-deploy" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-2">
+        <h2 class="text-sm font-semibold text-slate-900">部署 24 小时后台自动更新与真实 TCP 测速</h2>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          将下面的两个文件放入你的 GitHub 仓库（并将 <span class="mono bg-slate-100 px-1 rounded">index.html</span> 部署到 GitHub Pages），即可在每天你设定的时间自动从 GitHub 源拉取节点、执行真实 TCP 端口延迟检测、自动剔除超时或连接失败的服务器，并生成最新订阅文件 <span class="mono bg-slate-100 px-1 rounded">nodes.txt</span> 与 <span class="mono bg-slate-100 px-1 rounded">sub_base64.txt</span>。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-800 mono">.github/workflows/update-nodes.yml</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnCopyYaml" class="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">复制</button>
+              <button id="btnDlYaml" class="px-2.5 py-1 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700">下载</button>
+            </div>
+          </div>
+          <pre id="codeYaml" class="p-4 bg-slate-900 text-slate-100 text-[11px] mono overflow-x-auto flex-1 max-h-96 leading-relaxed"></pre>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-800 mono">scripts/update_nodes.py</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnCopyPy" class="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">复制</button>
+              <button id="btnDlPy" class="px-2.5 py-1 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700">下载</button>
+            </div>
+          </div>
+          <pre id="codePy" class="p-4 bg-slate-900 text-slate-100 text-[11px] mono overflow-x-auto flex-1 max-h-96 leading-relaxed"></pre>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Import Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-slate-900">手动导入节点或 Base64 订阅</h3>
+        <button data-close="importModal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3">
+        <p class="text-xs text-slate-500">支持每行一条链接（<span class="mono">vless://</span>、<span class="mono">vmess://</span>、<span class="mono">trojan://</span>、<span class="mono">ss://</span>、<span class="mono">hysteria2://</span>、<span class="mono">tuic://</span>）或 Base64 编码的订阅内容，系统会自动去重。</p>
+        <textarea id="importTextarea" rows="7" placeholder="在此粘贴节点链接或 Base64 内容..." class="w-full rounded-xl border border-slate-200 p-3 text-xs mono focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"></textarea>
+        <div class="flex items-center justify-between pt-1">
+          <button id="btnFillSampleImport" type="button" class="text-xs text-brand-600 hover:underline font-medium">填入测试样例</button>
+          <div class="flex items-center gap-2">
+            <button data-close="importModal" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+            <button id="btnConfirmImport" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-brand-600 text-white hover:bg-brand-700">解析并添加</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-slate-900">导出当前可用节点</h3>
+        <button data-close="exportModal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button data-export-fmt="plain" class="exp-fmt-btn px-3 py-1 rounded-lg text-xs font-medium bg-brand-600 text-white">纯文本链接</button>
+          <button data-export-fmt="base64" class="exp-fmt-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">Base64 订阅</button>
+          <button data-export-fmt="clash" class="exp-fmt-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">Clash YAML 摘要</button>
+          <label class="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <input id="expOnlyHealthy" type="checkbox" class="rounded border-slate-300 text-brand-600" />
+            <span>仅导出正常节点</span>
+          </label>
+        </div>
+        <textarea id="exportOutput" rows="10" readonly class="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] mono focus:outline-none"></textarea>
+        <div class="flex items-center justify-end gap-2">
+          <button id="btnCopyExport" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">复制内容</button>
+          <button id="btnDownloadExport" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-brand-600 text-white hover:bg-brand-700">下载文件</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastWrap" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <script>
+    const STORAGE_KEY = 'nodepulse_state_v1';
+
+    const DEMO_SOURCES = [
+      {
+        id: 'src_demo_1',
+        name: '示例源 · 亚太高速节点',
+        url: 'demo://asia-pacific',
+        enabled: true,
+        isDemo: true,
+        lastStatus: '示例内置',
+        lastCount: 5
+      },
+      {
+        id: 'src_demo_2',
+        name: '示例源 · 欧美备用线路',
+        url: 'demo://eu-us',
+        enabled: true,
+        isDemo: true,
+        lastStatus: '示例内置',
+        lastCount: 4
+      }
+    ];
+
+    function buildDemoNodes() {
+      return [
+        {
+          id: 'n_1',
+          name: '🇸🇬 SG-Singapore-01',
+          protocol: 'vless',
+          host: 'sg-edge1.example.net',
+          port: 443,
+          raw: 'vless://11111111-2222-3333-4444-555555555551@sg-edge1.example.net:443?security=tls&type=ws#%F0%9F%87%B8%F0%9F%87%AC%20SG-Singapore-01',
+          source: '示例源 · 亚太高速节点',
+          latency: 48,
+          status: 'ok'
+        },
+        {
+          id: 'n_2',
+          name: '🇯🇵 JP-Tokyo-BGP',
+          protocol: 'trojan',
+          host: 'jp-tyo.example.net',
+          port: 443,
+          raw: 'trojan://demo-pass-tokyo@jp-tyo.example.net:443?security=tls#%F0%9F%87%AF%F0%9F%87%B5%20JP-Tokyo-BGP',
+          source: '示例源 · 亚太高速节点',
+          latency: 92,
+          status: 'ok'
+        },
+        {
+          id: 'n_3',
+          name: '🇭🇰 HK-HKT-Direct',
+          protocol: 'vmess',
+          host: 'hk-02.example.net',
+          port: 8443,
+          raw: 'vmess://' + btoa(JSON.stringify({ v: '2', ps: 'HK-HKT-Direct', add: 'hk-02.example.net', port: '8443', id: '22222222-2222-3333-4444-555555555552', net: 'ws', tls: 'tls' })),
+          source: '示例源 · 亚太高速节点',
+          latency: 64,
+          status: 'ok'
+        },
+        {
+          id: 'n_4',
+          name: '🇰🇷 KR-Seoul-Hy2',
+          protocol: 'hysteria2',
+          host: 'kr-sel.example.net',
+          port: 443,
+          raw: 'hysteria2://demo-auth@kr-sel.example.net:443/?insecure=0#%F0%9F%87%B0%F0%9F%87%B7%20KR-Seoul-Hy2',
+          source: '示例源 · 亚太高速节点',
+          latency: 135,
+          status: 'ok'
+        },
+        {
+          id: 'n_5',
+          name: '🇹🇼 TW-Taipei-Slow',
+          protocol: 'ss',
+          host: 'tw-old.example.net',
+          port: 8388,
+          raw: 'ss://' + btoa('aes-256-gcm:demo-key') + '@tw-old.example.net:8388#TW-Taipei-Slow',
+          source: '示例源 · 亚太高速节点',
+          latency: null,
+          status: 'untested'
+        },
+        {
+          id: 'n_6',
+          name: '🇺🇸 US-LA-Premium',
+          protocol: 'vless',
+          host: 'us-la.example.net',
+          port: 443,
+          raw: 'vless://33333333-2222-3333-4444-555555555553@us-la.example.net:443?security=reality#%F0%9F%87%BA%F0%9F%87%B8%20US-LA-Premium',
+          source: '示例源 · 欧美备用线路',
+          latency: 178,
+          status: 'ok'
+        },
+        {
+          id: 'n_7',
+          name: '🇬🇧 UK-London-Edge',
+          protocol: 'trojan',
+          host: 'uk-lon.example.net',
+          port: 443,
+          raw: 'trojan://demo-pass-uk@uk-lon.example.net:443?security=tls#%F0%9F%87%AC%F0%9F%87%A7%20UK-London-Edge',
+          source: '示例源 · 欧美备用线路',
+          latency: 236,
+          status: 'ok'
+        },
+        {
+          id: 'n_8',
+          name: '🇩🇪 DE-Frankfurt-TUIC',
+          protocol: 'tuic',
+          host: 'de-fra.example.net',
+          port: 443,
+          raw: 'tuic://44444444-2222-3333-4444-555555555554:demo@de-fra.example.net:443#%F0%9F%87%A9%F0%9F%87%AA%20DE-Frankfurt-TUIC',
+          source: '示例源 · 欧美备用线路',
+          latency: null,
+          status: 'failed',
+          failReason: '连接超时 (>800ms)'
+        },
+        {
+          id: 'n_9',
+          name: '🇳🇱 NL-Amsterdam-02',
+          protocol: 'ss',
+          host: 'nl-ams.example.net',
+          port: 10443,
+          raw: 'ss://' + btoa('chacha20-ietf-poly1305:demo-nl') + '@nl-ams.example.net:10443#NL-Amsterdam-02',
+          source: '示例源 · 欧美备用线路',
+          latency: 288,
+          status: 'ok'
+        }
+      ];
+    }
+
+    function defaultState() {
+      return {
+        nodes: buildDemoNodes(),
+        removed: [],
+        lastAutoRemovedIds: [],
+        sources: JSON.parse(JSON.stringify(DEMO_SOURCES)),
+        settings: {
+          autoUpdate: true,
+          updateTime: '03:00',
+          testAfterSync: true,
+          autoRemoveFailed: true,
+          thresholdMs: 800
+        },
+        lastSyncAt: null,
+        lastCleanAt: null,
+        logs: [
+          { time: formatTime(new Date()), msg: '已加载 2 个示例订阅源与 9 个演示节点，可直接点击「全量测速」体验自动移除。' }
+        ]
+      };
+    }
+
+    let state = loadState();
+    let activeTab = 'nodes';
+    let filterProto = 'all';
+    let isTesting = false;
+    let isSyncing = false;
+    let exportFormat = 'plain';
+    let latencyChart = null;
+    let countdownTimer = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.nodes)) return defaultState();
+        return Object.assign(defaultState(), parsed, {
+          settings: Object.assign(defaultState().settings, parsed.settings || {})
+        });
+      } catch (e) {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Ignore storage quota errors in restricted frames
+      }
+    }
+
+    function formatTime(d) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return '暂无';
+      const d = new Date(iso);
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function addLog(msg) {
+      state.logs.unshift({ time: formatTime(new Date()), msg });
+      if (state.logs.length > 40) state.logs.pop();
+      saveState();
+      renderLogs();
+    }
+
+    function toast(msg, type = 'info') {
+      const wrap = document.getElementById('toastWrap');
+      const el = document.createElement('div');
+      const palette = {
+        info: 'bg-slate-900 text-white border-slate-800',
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        warn: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-600 text-white border-rose-500'
+      }[type] || 'bg-slate-900 text-white border-slate-800';
+      el.className = `pointer-events-auto rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-lg transition-all duration-300 ${palette}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 250);
+      }, 2800);
+    }
+
+    function copyText(text, successMsg = '已复制到剪贴板') {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => toast(successMsg, 'success')).catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        toast(successMsg, 'success');
+      } catch (e) {
+        toast('复制失败，请手动选中复制', 'error');
+      }
+      ta.remove();
+    }
+
+    function downloadFile(filename, content, mime = 'text/plain;charset=utf-8') {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast(`已下载 ${filename}`, 'success');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeBase64Decode(str) {
+      const clean = str.trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      const padded = clean + '='.repeat((4 - clean.length % 4) % 4);
+      const bin = atob(padded);
+      const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    function safeBase64Encode(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      bytes.forEach(b => bin += String.fromCharCode(b));
+      return btoa(bin);
+    }
+
+    function parseNodeLine(line, sourceName = '手动导入') {
+      const trimmed = line.trim();
+      if (!trimmed) return null;
+      const protoMatch = trimmed.match(/^(vless|vmess|trojan|ss|ssr|hysteria2|hy2|tuic):\/\//i);
+      if (!protoMatch) return null;
+      let protocol = protoMatch[1].toLowerCase();
+      if (protocol === 'hy2') protocol = 'hysteria2';
+
+      let name = '';
+      let host = 'unknown';
+      let port = 443;
+
+      try {
+        if (protocol === 'vmess') {
+          const payload = trimmed.slice(8);
+          const obj = JSON.parse(safeBase64Decode(payload));
+          name = obj.ps || obj.add || 'VMess Node';
+          host = obj.add || 'unknown';
+          port = Number(obj.port) || 443;
+        } else {
+          const hashIdx = trimmed.indexOf('#');
+          if (hashIdx > -1) {
+            try { name = decodeURIComponent(trimmed.slice(hashIdx + 1)); }
+            catch { name = trimmed.slice(hashIdx + 1); }
+          }
+          const withoutHash = hashIdx > -1 ? trimmed.slice(0, hashIdx) : trimmed;
+          const afterScheme = withoutHash.replace(/^[a-z0-9]+:\/\//i, '');
+          const beforeQuery = afterScheme.split(/[/?]/)[0];
+          let hostPart = beforeQuery.includes('@') ? beforeQuery.split('@').pop() : beforeQuery;
+          if (protocol === 'ss' && !beforeQuery.includes('@')) {
+            try {
+              const decoded = safeBase64Decode(beforeQuery);
+              if (decoded.includes('@')) hostPart = decoded.split('@').pop();
+            } catch {}
+          }
+          if (hostPart.startsWith('[')) {
+            const m = hostPart.match(/^\[([^\]]+)\]:?(\d+)?$/);
+            if (m) { host = m[1]; port = Number(m[2]) || 443; }
+          } else {
+            const lastColon = hostPart.lastIndexOf(':');
+            if (lastColon > -1) {
+              host = hostPart.slice(0, lastColon);
+              port = Number(hostPart.slice(lastColon + 1)) || 443;
+            } else {
+              host = hostPart;
+            }
+          }
+          if (!name) name = `${protocol.toUpperCase()}-${host}`;
+        }
+      } catch (e) {
+        if (!name) name = `${protocol.toUpperCase()}-Node`;
+      }
+
+      return {
+        id: 'n_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+        name: name.trim(),
+        protocol,
+        host,
+        port,
+        raw: trimmed,
+        source: sourceName,
+        latency: null,
+        status: 'untested'
+      };
+    }
+
+    function parseSubscriptionText(rawText, sourceName) {
+      let text = (rawText || '').trim();
+      if (!text) return [];
+      if (!/^(vless|vmess|trojan|ss|ssr|hysteria2|hy2|tuic):\/\//im.test(text)) {
+        try {
+          const decoded = safeBase64Decode(text);
+          if (/^(vless|vmess|trojan|ss|ssr|hysteria2|hy2|tuic):\/\//im.test(decoded)) {
+            text = decoded;
+          }
+        } catch {}
+      }
+      const lines = text.split(/\r?\n/);
+      const results = [];
+      for (const line of lines) {
+        const node = parseNodeLine(line, sourceName);
+        if (node) results.push(node);
+      }
+      return results;
+    }
+
+    function mergeNodes(newNodes) {
+      const existingRaw = new Set(state.nodes.map(n => n.raw));
+      let added = 0;
+      for (const node of newNodes) {
+        if (!existingRaw.has(node.raw)) {
+          existingRaw.add(node.raw);
+          state.nodes.push(node);
+          added++;
+        }
+      }
+      return added;
+    }
+
+    function getFilteredNodes() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const status = document.getElementById('statusFilter').value;
+      const sort = document.getElementById('sortSelect').value;
+
+      let list = state.nodes.filter(n => {
+        if (filterProto !== 'all' && n.protocol !== filterProto) return false;
+        if (status !== 'all' && n.status !== status) return false;
+        if (q) {
+          const hay = `${n.name} ${n.host} ${n.protocol} ${n.source}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (sort === 'lat_asc') {
+        list = [...list].sort((a, b) => {
+          const la = a.status === 'ok' && a.latency != null ? a.latency : 999999;
+          const lb = b.status === 'ok' && b.latency != null ? b.latency : 999999;
+          return la - lb;
+        });
+      } else if (sort === 'lat_desc') {
+        list = [...list].sort((a, b) => {
+          const la = a.status === 'ok' && a.latency != null ? a.latency : -1;
+          const lb = b.status === 'ok' && b.latency != null ? b.latency : -1;
+          return lb - la;
+        });
+      } else if (sort === 'proto') {
+        list = [...list].sort((a, b) => a.protocol.localeCompare(b.protocol));
+      }
+      return list;
+    }
+
+    function protoBadgeClass(proto) {
+      return `badge-${['vless','vmess','trojan','ss','hysteria2','tuic'].includes(proto) ? proto : 'other'}`;
+    }
+
+    function latencyBadgeHtml(n) {
+      if (n.status === 'testing') {
+        return `<span class="inline-flex items-center gap-1.5 text-xs text-brand-600 font-medium"><i data-lucide="loader-2" class="w-3.5 h-3.5 spin-slow"></i>测速中...</span>`;
+      }
+      if (n.status === 'ok' && n.latency != null) {
+        let cls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        let dot = 'bg-emerald-500';
+        if (n.latency > 250) { cls = 'bg-orange-50 text-orange-700 border-orange-200'; dot = 'bg-orange-500'; }
+        else if (n.latency > 120) { cls = 'bg-amber-50 text-amber-700 border-amber-200'; dot = 'bg-amber-500'; }
+        return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border ${cls} mono"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span>${n.latency} ms</span>`;
+      }
+      if (n.status === 'failed') {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>${escapeHtml(n.failReason || '失败 / 超时')}</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200">未检测</span>`;
+    }
+
+    function renderKPIs() {
+      document.getElementById('kpiActiveCount').textContent = state.nodes.length;
+      const enabledSrc = state.sources.filter(s => s.enabled).length;
+      document.getElementById('kpiSourceCount').textContent = `来自 ${enabledSrc} 个启用源`;
+
+      const okNodes = state.nodes.filter(n => n.status === 'ok' && n.latency != null);
+      const testedNodes = state.nodes.filter(n => n.status === 'ok' || n.status === 'failed');
+      if (okNodes.length > 0) {
+        const avg = Math.round(okNodes.reduce((s, n) => s + n.latency, 0) / okNodes.length);
+        document.getElementById('kpiAvgLatency').textContent = `${avg} ms`;
+        document.getElementById('kpiHealthyRatio').textContent = `存活率 ${Math.round(okNodes.length / Math.max(testedNodes.length, 1) * 100)}%（已测 ${testedNodes.length}）`;
+      } else {
+        document.getElementById('kpiAvgLatency').textContent = '—';
+        document.getElementById('kpiHealthyRatio').textContent = testedNodes.length ? '全部节点超时或失败' : '等待首次测速';
+      }
+
+      document.getElementById('kpiRemovedCount').textContent = state.removed.length;
+      document.getElementById('badgeRemovedTab').textContent = state.removed.length;
+      document.getElementById('kpiAutoState').textContent = state.settings.autoUpdate
+        ? `每日 ${state.settings.updateTime} 自动执行`
+        : '自动更新已暂停';
+    }
+
+    function renderProtocolPills() {
+      const counts = { all: state.nodes.length };
+      for (const n of state.nodes) counts[n.protocol] = (counts[n.protocol] || 0) + 1;
+      const order = ['all', 'vless', 'vmess', 'trojan', 'ss', 'hysteria2', 'tuic'];
+      const wrap = document.getElementById('protocolPills');
+      wrap.innerHTML = order
+        .filter(p => p === 'all' || counts[p])
+        .map(p => {
+          const active = filterProto === p;
+          const label = p === 'all' ? '全部协议' : p.toUpperCase();
+          return `<button data-proto="${p}" class="proto-pill px-2.5 py-1 rounded-full text-xs font-medium border transition ${active ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${label} <span class="opacity-75">${counts[p] || 0}</span></button>`;
+        }).join('');
+      wrap.querySelectorAll('.proto-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          filterProto = btn.dataset.proto;
+          renderAll();
+        });
+      });
+    }
+
+    function renderNodesTable() {
+      const list = getFilteredNodes();
+      const tbody = document.getElementById('nodesTableBody');
+      const empty = document.getElementById('nodesEmpty');
+
+      if (!list.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = list.map(n => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-4">
+            <div class="font-medium text-slate-900 leading-snug">${escapeHtml(n.name)}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(n.source)}</div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            <span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase ${protoBadgeClass(n.protocol)}">${escapeHtml(n.protocol)}</span>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">
+            <span class="mono text-xs text-slate-600">${escapeHtml(n.host)}:${escapeHtml(n.port)}</span>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap">${latencyBadgeHtml(n)}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button data-act="ping" data-id="${n.id}" title="检测此节点" class="p-1.5 rounded-lg text-slate-500 hover:text-brand-600 hover:bg-brand-50 transition">
+                <i data-lucide="zap" class="w-4 h-4"></i>
+              </button>
+              <button data-act="copy" data-id="${n.id}" title="复制节点链接" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition">
+                <i data-lucide="copy" class="w-4 h-4"></i>
+              </button>
+              <button data-act="remove" data-id="${n.id}" title="移入回收站" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('button[data-act]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const act = btn.dataset.act;
+          const node = state.nodes.find(x => x.id === id);
+          if (!node) return;
+          if (act === 'copy') copyText(node.raw, `已复制 ${node.name} 链接`);
+          if (act === 'remove') removeSingleNode(id, '手动移除');
+          if (act === 'ping') testSingleNode(id);
+        });
+      });
+    }
+
+    function renderRemovedTable() {
+      const tbody = document.getElementById('removedTableBody');
+      const empty = document.getElementById('removedEmpty');
+      if (!state.removed.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = state.removed.map(n => `
+        <tr class="hover:bg-slate-50/70 transition">
+          <td class="py-3 px-4 font-medium text-slate-800">${escapeHtml(n.name)}</td>
+          <td class="py-3 px-3"><span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase ${protoBadgeClass(n.protocol)}">${escapeHtml(n.protocol)}</span></td>
+          <td class="py-3 px-3 mono text-xs text-slate-500">${escapeHtml(n.host)}:${escapeHtml(n.port)}</td>
+          <td class="py-3 px-3"><span class="text-xs text-rose-600 font-medium">${escapeHtml(n.removedReason || '检测失败')}</span></td>
+          <td class="py-3 px-3 mono text-[11px] text-slate-400">${formatDateTime(n.removedAt)}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">
+            <button data-restore="${n.id}" class="px-2.5 py-1 rounded-md text-xs font-medium bg-brand-50 text-brand-700 hover:bg-brand-100 transition">恢复</button>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('button[data-restore]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.restore;
+          const idx = state.removed.findIndex(x => x.id === id);
+          if (idx > -1) {
+            const [item] = state.removed.splice(idx, 1);
+            item.status = 'untested';
+            item.latency = null;
+            delete item.removedAt;
+            delete item.removedReason;
+            state.nodes.push(item);
+            saveState();
+            renderAll();
+            toast(`已恢复节点 ${item.name}`, 'success');
+          }
+        });
+      });
+    }
+
+    function renderSources() {
+      const wrap = document.getElementById('sourcesList');
+      if (!state.sources.length) {
+        wrap.innerHTML = `<div class="text-xs text-slate-400 text-center py-6 border border-dashed border-slate-200 rounded-xl">暂无订阅源，请在上方添加 GitHub Raw 链接。</div>`;
+        return;
+      }
+      wrap.innerHTML = state.sources.map(s => `
+        <div class="border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50/50">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <input type="checkbox" data-src-toggle="${s.id}" ${s.enabled ? 'checked' : ''} class="mt-1 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-medium text-slate-900">${escapeHtml(s.name)}</span>
+                ${s.isDemo ? '<span class="px-1.5 py-0.5 text-[10px] rounded bg-indigo-50 text-indigo-700 border border-indigo-200">示例</span>' : ''}
+                <span class="text-[11px] text-slate-500">${escapeHtml(s.lastStatus || '未同步')}</span>
+              </div>
+              <p class="mono text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(s.url)}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+            <button data-src-sync="${s.id}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">拉取</button>
+            <button data-src-del="${s.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      wrap.querySelectorAll('input[data-src-toggle]').forEach(el => {
+        el.addEventListener('change', () => {
+          const src = state.sources.find(x => x.id === el.dataset.srcToggle);
+          if (src) { src.enabled = el.checked; saveState(); renderKPIs(); }
+        });
+      });
+      wrap.querySelectorAll('button[data-src-del]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.sources = state.sources.filter(x => x.id !== el.dataset.srcDel);
+          saveState();
+          renderSources();
+          renderKPIs();
+          renderDeployCode();
+          toast('已删除该订阅源');
+        });
+      });
+      wrap.querySelectorAll('button[data-src-sync]').forEach(el => {
+        el.addEventListener('click', () => syncSources([el.dataset.srcSync]));
+      });
+    }
+
+    function renderLogs() {
+      const box = document.getElementById('syncLogBox');
+      if (!box) return;
+      box.innerHTML = state.logs.map(l => `<div><span class="text-slate-500">[${escapeHtml(l.time)}]</span> ${escapeHtml(l.msg)}</div>`).join('');
+    }
+
+    function renderSettings() {
+      document.getElementById('cfgAutoUpdate').checked = state.settings.autoUpdate;
+      document.getElementById('cfgUpdateTime').value = state.settings.updateTime;
+      document.getElementById('cfgTestAfterSync').checked = state.settings.testAfterSync;
+      document.getElementById('cfgAutoRemove').checked = state.settings.autoRemoveFailed;
+      document.getElementById('quickAutoRemove').checked = state.settings.autoRemoveFailed;
+      document.getElementById('cfgThreshold').value = state.settings.thresholdMs;
+      document.getElementById('cfgThresholdLabel').textContent = `${state.settings.thresholdMs} ms`;
+      document.getElementById('lblLastSync').textContent = formatDateTime(state.lastSyncAt);
+      document.getElementById('lblLastClean').textContent = formatDateTime(state.lastCleanAt);
+    }
+
+    function renderChart() {
+      const ctx = document.getElementById('latencyChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      const b = [0, 0, 0, 0, 0];
+      for (const n of state.nodes) {
+        if (n.status === 'ok' && n.latency != null) {
+          if (n.latency < 100) b[0]++;
+          else if (n.latency < 250) b[1]++;
+          else if (n.latency < 500) b[2]++;
+          else b[3]++;
+        } else {
+          b[4]++;
+        }
+      }
+      if (!latencyChart) {
+        latencyChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: ['<100', '100-250', '250-500', '>500', '失败/未测'],
+            datasets: [{
+              data: b,
+              backgroundColor: ['#10b981', '#f59e0b', '#f97316', '#6366f1', '#f43f5e'],
+              borderRadius: 6,
+              maxBarThickness: 28
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.parsed.y} 个节点` } } },
+            scales: {
+              y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: '#f1f5f9' } },
+              x: { ticks: { font: { size: 10 } }, grid: { display: false } }
+            }
+          }
+        });
+      } else {
+        latencyChart.data.datasets[0].data = b;
+        latencyChart.update('none');
+      }
+    }
+
+    function renderDeployCode() {
+      const [hh, mm] = (state.settings.updateTime || '03:00').split(':').map(Number);
+      // Convert UTC+8 local time to UTC for GitHub Actions cron
+      const utcHour = (hh - 8 + 24) % 24;
+      const realUrls = state.sources.filter(s => s.enabled && !s.isDemo && s.url.startsWith('https://')).map(s => s.url);
+      const urlsForPy = realUrls.length
+        ? realUrls
+        : ['https://raw.githubusercontent.com/YOUR_USER/YOUR_REPO/main/nodes.txt'];
+
+      const yaml = `name: Daily Node Sync & Latency Check
+
+on:
+  schedule:
+    # 对应本地时间(UTC+8) 每日 ${state.settings.updateTime}
+    - cron: '${mm || 0} ${utcHour} * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch & filter nodes
+        run: python scripts/update_nodes.py
+
+      - name: Commit updated subscription
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nodes.txt sub_base64.txt
+          git diff --staged --quiet || git commit -m "chore: daily node sync & remove dead servers"
+          git push`;
+
+      const py = `import base64
+import json
+import re
+import socket
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+SOURCES = ${JSON.stringify(urlsForPy, null, 4)}
+TIMEOUT_SEC = ${(state.settings.thresholdMs / 1000).toFixed(2)}
+MAX_WORKERS = 20
+SCHEME_RE = re.compile(r"^(vless|vmess|trojan|ss|ssr|hysteria2|hy2|tuic)://", re.I)
+
+def fetch_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "NodePulse-Bot/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode("utf-8", errors="ignore").strip()
+
+def decode_if_base64(text: str) -> str:
+    if SCHEME_RE.search(text):
+        return text
+    try:
+        padded = text.replace("\\n", "") + "=" * (-len(text.replace("\\n", "")) % 4)
+        decoded = base64.b64decode(padded).decode("utf-8", errors="ignore")
+        if SCHEME_RE.search(decoded):
+            return decoded
+    except Exception:
+        pass
+    return text
+
+def extract_host_port(link: str):
+    if link.lower().startswith("vmess://"):
+        raw = link[8:].strip()
+        padded = raw + "=" * (-len(raw) % 4)
+        data = json.loads(base64.b64decode(padded).decode("utf-8"))
+        return data.get("add"), int(data.get("port", 443))
+    parsed = urllib.parse.urlparse(link.split("#", 1)[0])
+    return parsed.hostname, parsed.port or 443
+
+def check_tcp(link: str):
+    try:
+        host, port = extract_host_port(link)
+        if not host:
+            return None
+        start = time.monotonic()
+        with socket.create_connection((host, port), timeout=TIMEOUT_SEC):
+            ms = int((time.monotonic() - start) * 1000)
+            return (ms, link)
+    except Exception:
+        return None
+
+def main():
+    raw_links = set()
+    for url in SOURCES:
+        try:
+            body = decode_if_base64(fetch_text(url))
+            for line in body.splitlines():
+                line = line.strip()
+                if SCHEME_RE.match(line):
+                    raw_links.add(line)
+        except Exception as exc:
+            print(f"[WARN] Failed {url}: {exc}")
+
+    print(f"Fetched {len(raw_links)} unique nodes. Testing TCP latency...")
+    alive = []
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        for res in pool.map(check_tcp, raw_links):
+            if res:
+                alive.append(res)
+
+    alive.sort(key=lambda x: x[0])
+    lines = [link for _, link in alive]
+    plain = "\\n".join(lines) + ("\\n" if lines else "")
+    with open("nodes.txt", "w", encoding="utf-8") as f:
+        f.write(plain)
+    with open("sub_base64.txt", "w", encoding="utf-8") as f:
+        f.write(base64.b64encode(plain.encode("utf-8")).decode("ascii"))
+    print(f"Saved {len(lines)} alive nodes; removed {len(raw_links) - len(lines)} failed.")
+
+if __name__ == "__main__":
+    main()`;
+
+      document.getElementById('codeYaml').textContent = yaml;
+      document.getElementById('codePy').textContent = py;
+    }
+
+    function renderAll() {
+      renderKPIs();
+      renderProtocolPills();
+      renderNodesTable();
+      renderRemovedTable();
+      renderSources();
+      renderLogs();
+      renderSettings();
+      renderChart();
+      renderDeployCode();
+      if (window.lucide && typeof lucide.createIcons === 'function') {
+        lucide.createIcons();
+      }
+    }
+
+    function removeSingleNode(id, reason) {
+      const idx = state.nodes.findIndex(n => n.id === id);
+      if (idx === -1) return;
+      const [item] = state.nodes.splice(idx, 1);
+      item.removedAt = new Date().toISOString();
+      item.removedReason = reason;
+      state.removed.unshift(item);
+      state.lastCleanAt = new Date().toISOString();
+      saveState();
+      renderAll();
+      toast(`已移除 ${item.name}`, 'info');
+    }
+
+    function removeFailedNodes() {
+      const failed = state.nodes.filter(n => n.status === 'failed');
+      if (!failed.length) {
+        toast('当前没有检测失败的节点', 'info');
+        return 0;
+      }
+      const now = new Date().toISOString();
+      const ids = [];
+      for (const n of failed) {
+        ids.push(n.id);
+        state.removed.unshift(Object.assign({}, n, {
+          removedAt: now,
+          removedReason: n.failReason || `检测失败 (>${state.settings.thresholdMs}ms)`
+        }));
+      }
+      state.nodes = state.nodes.filter(n => n.status !== 'failed');
+      state.lastAutoRemovedIds = ids;
+      state.lastCleanAt = now;
+      saveState();
+
+      document.getElementById('undoText').textContent = `已自动移除 ${failed.length} 个延迟检测失败或超时的服务器。`;
+      document.getElementById('undoBar').classList.remove('hidden');
+      addLog(`自动清理：移除 ${failed.length} 个失效节点，当前可用 ${state.nodes.length} 个。`);
+      renderAll();
+      return failed.length;
+    }
+
+    function simulateNodeCheck(node) {
+      return new Promise(resolve => {
+        const delay = 140 + Math.random() * 260;
+        setTimeout(() => {
+          const threshold = Number(state.settings.thresholdMs) || 800;
+          // Realistic demo latency distribution based on region/name hint
+          let base = 110;
+          if (/SG|HK|TW|JP/i.test(node.name)) base = 45;
+          else if (/KR/i.test(node.name)) base = 95;
+          else if (/US|CA/i.test(node.name)) base = 165;
+          else if (/UK|DE|NL|FR/i.test(node.name)) base = 225;
+          const failChance = /Slow|old|TUIC/i.test(node.name) ? 0.55 : 0.16;
+          if (Math.random() < failChance) {
+            resolve({ ok: false, latency: null, reason: `连接超时 (>${threshold}ms)` });
+          } else {
+            const ms = Math.round(base + Math.random() * 140);
+            if (ms > threshold) {
+              resolve({ ok: false, latency: null, reason: `超出阈值 (${ms}ms > ${threshold}ms)` });
+            } else {
+              resolve({ ok: true, latency: ms, reason: null });
+            }
+          }
+        }, delay);
+      });
+    }
+
+    async function testSingleNode(id) {
+      const node = state.nodes.find(n => n.id === id);
+      if (!node || isTesting) return;
+      node.status = 'testing';
+      renderNodesTable();
+      if (window.lucide) lucide.createIcons();
+
+      const res = await simulateNodeCheck(node);
+      if (res.ok) {
+        node.status = 'ok';
+        node.latency = res.latency;
+        delete node.failReason;
+        toast(`${node.name} 延迟 ${res.latency}ms`, 'success');
+      } else {
+        node.status = 'failed';
+        node.latency = null;
+        node.failReason = res.reason;
+        toast(`${node.name} 检测失败：${res.reason}`, 'warn');
+        if (state.settings.autoRemoveFailed) {
+          removeFailedNodes();
+          return;
+        }
+      }
+      saveState();
+      renderAll();
+    }
+
+    async function testAllNodes() {
+      if (isTesting) return;
+      if (!state.nodes.length) {
+        toast('没有可检测的节点', 'warn');
+        return;
+      }
+      isTesting = true;
+      const btn = document.getElementById('btnTestAll');
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+
+      const wrap = document.getElementById('progressWrap');
+      const fill = document.getElementById('progressFill');
+      const countEl = document.getElementById('progressCount');
+      const labelEl = document.getElementById('progressLabel');
+      wrap.classList.remove('hidden');
+
+      const total = state.nodes.length;
+      let done = 0;
+      let failedCount = 0;
+      labelEl.textContent = '正在执行延迟检测...';
+      fill.style.width = '0%';
+      countEl.textContent = `0 / ${total}`;
+
+      const targets = [...state.nodes];
+      for (const n of targets) {
+        n.status = 'testing';
+      }
+      renderNodesTable();
+      if (window.lucide) lucide.createIcons();
+
+      const concurrency = 4;
+      let cursor = 0;
+      async function worker() {
+        while (cursor < targets.length) {
+          const idx = cursor++;
+          const node = targets[idx];
+          const res = await simulateNodeCheck(node);
+          if (res.ok) {
+            node.status = 'ok';
+            node.latency = res.latency;
+            delete node.failReason;
+          } else {
+            node.status = 'failed';
+            node.latency = null;
+            node.failReason = res.reason;
+            failedCount++;
+          }
+          done++;
+          countEl.textContent = `${done} / ${total}`;
+          fill.style.width = `${Math.round(done / total * 100)}%`;
+          renderNodesTable();
+          if (window.lucide) lucide.createIcons();
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+
+      saveState();
+      isTesting = false;
+      btn.disabled = false;
+      btn.classList.remove('opacity-60');
+      setTimeout(() => wrap.classList.add('hidden'), 600);
+
+      addLog(`全量测速完成：共 ${total} 个，正常 ${total - failedCount} 个，失败 ${failedCount} 个。`);
+      if (failedCount > 0 && state.settings.autoRemoveFailed) {
+        const removedNum = removeFailedNodes();
+        toast(`测速完成，已自动移除 ${removedNum} 个失效节点`, 'warn');
+      } else {
+        renderAll();
+        toast(`测速完成：正常 ${total - failedCount} / 失败 ${failedCount}`, failedCount ? 'warn' : 'success');
+      }
+    }
+
+    async function syncSources(onlyIds = null) {
+      if (isSyncing) return;
+      const targets = state.sources.filter(s => onlyIds ? onlyIds.includes(s.id) : s.enabled);
+      if (!targets.length) {
+        toast('没有启用的订阅源', 'warn');
+        return;
+      }
+      isSyncing = true;
+      const syncBtn = document.getElementById('btnSyncAll');
+      syncBtn.querySelector('i')?.classList.add('spin-slow');
+
+      let totalAdded = 0;
+      for (const src of targets) {
+        if (src.isDemo) {
+          const demoPool = buildDemoNodes().filter(n => n.source === src.name);
+          const added = mergeNodes(demoPool);
+          totalAdded += added;
+          src.lastStatus = `示例同步 (+${added})`;
+          addLog(`同步 [${src.name}]：新增 ${added} 个示例节点。`);
+          continue;
+        }
+        try {
+          if (!src.url.startsWith('https://')) {
+            throw new Error('仅支持 HTTPS 地址');
+          }
+          const resp = await fetch(src.url, { cache: 'no-store' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const text = await resp.text();
+          const parsed = parseSubscriptionText(text, src.name);
+          const added = mergeNodes(parsed);
+          totalAdded += added;
+          src.lastStatus = `成功 · 解析 ${parsed.length}（+${added}）`;
+          addLog(`同步 [${src.name}] 成功：解析 ${parsed.length} 个，新增 ${added} 个。`);
+        } catch (err) {
+          src.lastStatus = `拉取受阻 (${err.message})`;
+          addLog(`同步 [${src.name}] 失败：${err.message}（建议使用 GitHub Actions 云端抓取）。`);
+          toast(`${src.name} 拉取失败，已记录日志`, 'error');
+        }
+      }
+
+      state.lastSyncAt = new Date().toISOString();
+      saveState();
+      isSyncing = false;
+      syncBtn.querySelector('i')?.classList.remove('spin-slow');
+      renderAll();
+      toast(`同步完成，新增 ${totalAdded} 个节点`, totalAdded ? 'success' : 'info');
+
+      if (state.settings.testAfterSync && state.nodes.length > 0) {
+        await testAllNodes();
+      }
+    }
+
+    function updateCountdown() {
+      const el = document.getElementById('kpiCountdown');
+      if (!state.settings.autoUpdate) {
+        el.textContent = '已暂停';
+        return;
+      }
+      const [hh, mm] = (state.settings.updateTime || '03:00').split(':').map(Number);
+      const now = new Date();
+      const target = new Date(now);
+      target.setHours(hh || 0, mm || 0, 0, 0);
+      if (target <= now) target.setDate(target.getDate() + 1);
+
+      const diff = Math.max(0, Math.floor((target - now) / 1000));
+      const h = String(Math.floor(diff / 3600)).padStart(2, '0');
+      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+      const s = String(diff % 60).padStart(2, '0');
+      el.textContent = `${h}:${m}:${s}`;
+
+      // Trigger automatic sync once per scheduled day if page stays open
+      const last = state.lastSyncAt ? new Date(state.lastSyncAt) : null;
+      const dueToday = new Date(now);
+      dueToday.setHours(hh || 0, mm || 0, 0, 0);
+      if (now >= dueToday && (!last || last < dueToday) && Math.abs(now - dueToday) < 60000 && !isSyncing) {
+        addLog(`到达每日自动同步时间 ${state.settings.updateTime}，开始自动更新...`);
+        syncSources();
+      }
+    }
+
+    function generateExportText() {
+      const onlyHealthy = document.getElementById('expOnlyHealthy').checked;
+      const list = onlyHealthy ? state.nodes.filter(n => n.status === 'ok') : state.nodes;
+      if (exportFormat === 'plain') {
+        return list.map(n => n.raw).join('\n');
+      }
+      if (exportFormat === 'base64') {
+        return safeBase64Encode(list.map(n => n.raw).join('\n'));
+      }
+      // Clash YAML summary
+      const items = list.map(n => `  - name: "${n.name.replace(/"/g, '')}"\n    type: ${n.protocol}\n    server: ${n.host}\n    port: ${n.port}`);
+      return `proxies:\n${items.join('\n') || '  []'}`;
+    }
+
+    function refreshExportModal() {
+      document.getElementById('exportOutput').value = generateExportText();
+      document.querySelectorAll('.exp-fmt-btn').forEach(btn => {
+        const active = btn.dataset.exportFmt === exportFormat;
+        btn.className = `exp-fmt-btn px-3 py-1 rounded-lg text-xs font-medium ${active ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+      });
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
+      ['nodes', 'sources', 'removed', 'deploy'].forEach(id => {
+        document.getElementById(`panel-${id}`).classList.toggle('hidden', id !== tab);
+      });
+      if (tab === 'deploy') renderDeployCode();
+      if (tab === 'nodes') renderChart();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('btnJumpRemoved').addEventListener('click', () => switchTab('removed'));
+
+      document.getElementById('btnSyncAll').addEventListener('click', () => syncSources());
+      document.getElementById('btnTestAll').addEventListener('click', () => testAllNodes());
+      document.getElementById('btnCleanFailedNow').addEventListener('click', () => {
+        const n = removeFailedNodes();
+        if (n) toast(`已清理 ${n} 个失败节点`, 'warn');
+      });
+
+      document.getElementById('searchInput').addEventListener('input', () => renderNodesTable() || (window.lucide && lucide.createIcons()));
+      document.getElementById('statusFilter').addEventListener('change', () => renderNodesTable() || (window.lucide && lucide.createIcons()));
+      document.getElementById('sortSelect').addEventListener('change', () => renderNodesTable() || (window.lucide && lucide.createIcons()));
+
+      document.getElementById('quickAutoRemove').addEventListener('change', e => {
+        state.settings.autoRemoveFailed = e.target.checked;
+        saveState();
+        renderSettings();
+      });
+      document.getElementById('cfgAutoRemove').addEventListener('change', e => {
+        state.settings.autoRemoveFailed = e.target.checked;
+        saveState();
+        renderSettings();
+      });
+      document.getElementById('cfgAutoUpdate').addEventListener('change', e => {
+        state.settings.autoUpdate = e.target.checked;
+        saveState();
+        renderKPIs();
+        updateCountdown();
+      });
+      document.getElementById('cfgUpdateTime').addEventListener('change', e => {
+        state.settings.updateTime = e.target.value || '03:00';
+        saveState();
+        renderKPIs();
+        renderDeployCode();
+        updateCountdown();
+      });
+      document.getElementById('cfgTestAfterSync').addEventListener('change', e => {
+        state.settings.testAfterSync = e.target.checked;
+        saveState();
+      });
+      document.getElementById('cfgThreshold').addEventListener('input', e => {
+        state.settings.thresholdMs = Number(e.target.value);
+        document.getElementById('cfgThresholdLabel').textContent = `${state.settings.thresholdMs} ms`;
+        saveState();
+        renderDeployCode();
+      });
+
+      document.getElementById('addSourceForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const name = document.getElementById('newSourceName').value.trim();
+        const url = document.getElementById('newSourceUrl').value.trim();
+        if (!url || !url.startsWith('https://')) {
+          toast('请输入有效的 HTTPS 订阅链接', 'warn');
+          return;
+        }
+        state.sources.push({
+          id: 'src_' + Date.now().toString(36),
+          name: name || '自定义 GitHub 源',
+          url,
+          enabled: true,
+          isDemo: false,
+          lastStatus: '待拉取'
+        });
+        document.getElementById('newSourceName').value = '';
+        document.getElementById('newSourceUrl').value = '';
+        saveState();
+        renderSources();
+        renderKPIs();
+        renderDeployCode();
+        toast('已添加订阅源', 'success');
+      });
+
+      document.getElementById('btnResetDemo').addEventListener('click', () => {
+        state = defaultState();
+        saveState();
+        document.getElementById('undoBar').classList.add('hidden');
+        renderAll();
+        toast('已恢复初始示例数据', 'success');
+      });
+
+      document.getElementById('btnUndoLast').addEventListener('click', () => {
+        const ids = new Set(state.lastAutoRemovedIds || []);
+        if (!ids.size) return;
+        const restore = state.removed.filter(n => ids.has(n.id));
+        state.removed = state.removed.filter(n => !ids.has(n.id));
+        restore.forEach(item => {
+          delete item.removedAt;
+          delete item.removedReason;
+          state.nodes.push(item);
+        });
+        state.lastAutoRemovedIds = [];
+        document.getElementById('undoBar').classList.add('hidden');
+        saveState();
+        renderAll();
+        toast(`已撤销移除，恢复 ${restore.length} 个节点`, 'success');
+      });
+      document.getElementById('btnDismissUndo').addEventListener('click', () => {
+        document.getElementById('undoBar').classList.add('hidden');
+      });
+
+      document.getElementById('btnRestoreAll').addEventListener('click', () => {
+        if (!state.removed.length) return;
+        const count = state.removed.length;
+        state.removed.forEach(item => {
+          item.status = 'untested';
+          item.latency = null;
+          delete item.removedAt;
+          delete item.removedReason;
+          state.nodes.push(item);
+        });
+        state.removed = [];
+        saveState();
+        renderAll();
+        toast(`已恢复全部 ${count} 个节点`, 'success');
+      });
+      document.getElementById('btnEmptyTrash').addEventListener('click', () => {
+        if (!state.removed.length) return;
+        state.removed = [];
+        state.lastAutoRemovedIds = [];
+        saveState();
+        renderAll();
+        toast('已清空回收站记录', 'info');
+      });
+
+      // Modals
+      document.getElementById('btnOpenImport').addEventListener('click', () => {
+        document.getElementById('importModal').classList.remove('hidden');
+      });
+      document.getElementById('btnOpenExport').addEventListener('click', () => {
+        refreshExportModal();
+        document.getElementById('exportModal').classList.remove('hidden');
+      });
+      document.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => document.getElementById(btn.dataset.close).classList.add('hidden'));
+      });
+      ['importModal', 'exportModal'].forEach(mid => {
+        document.getElementById(mid).addEventListener('click', e => {
+          if (e.target.id === mid) e.currentTarget.classList.add('hidden');
+        });
+      });
+
+      document.getElementById('btnFillSampleImport').addEventListener('click', () => {
+        document.getElementById('importTextarea').value =
+          'vless://aaaa1111-2222-3333-4444-bbbb55556666@jp-new.example.net:443?security=tls#%F0%9F%87%AF%F0%9F%87%B5%20JP-Osaka-New\n' +
+          'trojan://sample-pass@sg-backup.example.net:443?security=tls#%F0%9F%87%B8%F0%9F%87%AC%20SG-Backup-02';
+      });
+      document.getElementById('btnConfirmImport').addEventListener('click', () => {
+        const text = document.getElementById('importTextarea').value;
+        const parsed = parseSubscriptionText(text, '手动导入');
+        if (!parsed.length) {
+          toast('未识别到有效节点链接或 Base64 订阅', 'warn');
+          return;
+        }
+        const added = mergeNodes(parsed);
+        document.getElementById('importTextarea').value = '';
+        document.getElementById('importModal').classList.add('hidden');
+        addLog(`手动导入：识别 ${parsed.length} 条，去重后新增 ${added} 条。`);
+        saveState();
+        renderAll();
+        toast(`成功导入 ${added} 个新节点`, 'success');
+      });
+
+      document.querySelectorAll('.exp-fmt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          exportFormat = btn.dataset.exportFmt;
+          refreshExportModal();
+        });
+      });
+      document.getElementById('expOnlyHealthy').addEventListener('change', refreshExportModal);
+      document.getElementById('btnCopyExport').addEventListener('click', () => {
+        copyText(document.getElementById('exportOutput').value, '已复制导出内容');
+      });
+      document.getElementById('btnDownloadExport').addEventListener('click', () => {
+        const ext = exportFormat === 'clash' ? 'yaml' : 'txt';
+        const name = exportFormat === 'base64' ? 'sub_base64.txt' : `nodes_${exportFormat}.${ext}`;
+        downloadFile(name, document.getElementById('exportOutput').value);
+      });
+
+      // Deploy buttons
+      document.getElementById('btnCopyYaml').addEventListener('click', () => copyText(document.getElementById('codeYaml').textContent, '已复制 Workflow YAML'));
+      document.getElementById('btnCopyPy').addEventListener('click', () => copyText(document.getElementById('codePy').textContent, '已复制 Python 脚本'));
+      document.getElementById('btnDlYaml').addEventListener('click', () => downloadFile('update-nodes.yml', document.getElementById('codeYaml').textContent, 'text/yaml;charset=utf-8'));
+      document.getElementById('btnDlPy').addEventListener('click', () => downloadFile('update_nodes.py', document.getElementById('codePy').textContent, 'text/x-python;charset=utf-8'));
+    }
+
+    function init() {
+      bindEvents();
+      renderAll();
+      updateCountdown();
+      if (countdownTimer) clearInterval(countdownTimer);
+      countdownTimer = setInterval(updateCountdown, 1000);
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
