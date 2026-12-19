@@ -1,0 +1,29 @@
+# ==========================================
+# NodePulse 订阅源配置（sources.txt）
+# 规则：每行一个 HTTPS 链接；# 开头为注释，会自动忽略
+# ==========================================
+
+# --- 1. 综合订阅（更新频率较快，体积适中） ---
+# free-nodes/v2rayfree（约每 6 小时更新，含 SS/V2Ray/Trojan）
+https://raw.githubusercontent.com/free-nodes/v2rayfree/main/sub
+
+# barry-far/V2ray-config（约每 15 分钟更新，分片 Sub1/Sub2）
+https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt
+# https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub2.txt
+
+# Epodonios/v2ray-configs（约每 5 分钟更新，分片 Sub1/Sub2）
+https://raw.githubusercontent.com/Epodonios/v2ray-configs/refs/heads/main/Sub1.txt
+# https://raw.githubusercontent.com/Epodonios/v2ray-configs/refs/heads/main/Sub2.txt
+
+# --- 2. 按协议拆分（MatinGhanbari/v2ray-configs，已过滤，每 15 分钟更新） ---
+https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vless.txt
+https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt
+https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vmess.txt
+https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/ss.txt
+https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
+
+# --- 3. 备用协议分片（需要时取消 # 注释启用） ---
+# https://github.com/Epodonios/v2ray-configs/raw/main/Splitted-By-Protocol/vless.txt
+# https://github.com/Epodonios/v2ray-configs/raw/main/Splitted-By-Protocol/trojan.txt
+# https://github.com/Epodonios/v2ray-configs/raw/main/Splitted-By-Protocol/vmess.txt
+# https://github.com/Epodonios/v2ray-configs/raw/main/Splitted-By-Protocol/ss.txt
