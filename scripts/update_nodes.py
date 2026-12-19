@@ -105,54 +105,119 @@ def write_readme(sources_count: int, total_fetched: int, alive: list, updated_ut
     avg_ms = int(sum(x[0] for x in alive) / alive_count) if alive_count else 0
 
     proto_counts = Counter(x[3] for x in alive)
-    proto_rows = "\n".join(
-        f"| `{proto}` | {count} |" for proto, count in proto_counts.most_common()
-    ) or "| 暂无 | 0 |"
+    proto_rows = [f"| `{proto}` | {count} |" for proto, count in proto_counts.most_common()]
+    if not proto_rows:
+        proto_rows = ["| 暂无 | 0 |"]
 
-    top_rows = "\n".join(
+    top_rows = [
         f"| {idx} | `{proto}` | `{host}:{port}` | **{ms} ms** |"
         for idx, (ms, host, port, proto, _) in enumerate(alive[:15], 1)
-    ) or "| - | - | 暂无存活节点 | - |"
+    ]
+    if not top_rows:
+        top_rows = ["| - | - | 暂无存活节点 | - |"]
 
-    top_links = "\n".join(x[4] for x in alive[:15])
+    top_links = [x[4] for x in alive[:15]]
+    fence = "`" * 3
 
-    readme = f"""# NodePulse
+    lines = [
+        "# NodePulse",
+        "",
+        "> GitHub 节点自动聚合、延迟检测与失效服务器自动清理工作台（每日 03:00 自动更新）",
+        "",
+        "## 快速入口",
+        "",
+        f"- **交互管理网页**：[{PAGES_URL}]({PAGES_URL})",
+        f"- **Base64 订阅链接（推荐导入客户端）**：`{RAW_BASE}/sub_base64.txt`",
+        f"- **纯文本节点列表**：`{RAW_BASE}/nodes.txt`",
+        f"- **状态 JSON**：`{RAW_BASE}/status.json`",
+        "",
+        "## 最新状态",
+        "",
+        "| 指标 | 数值 |",
+        "| :--- | :--- |",
+        f"| 最后更新时间 | `{local_time}` |",
+        f"| 启用订阅源数 | {sources_count} |",
+        f"| 总抓取节点数 | {total_fetched} |",
+        f"| 存活可用节点 | **{alive_count}** |",
+        f"| 已自动移除失效 | {removed_count} |",
+        f"| 平均 TCP 延迟 | {avg_ms} ms（阈值 `{int(TIMEOUT_SEC * 1000)} ms`） |",
+        "",
+        "## 协议分布",
+        "",
+        "| 协议 | 存活数量 |",
+        "| :--- | :--- |",
+        *proto_rows,
+        "",
+        "## 延迟最低 Top 15",
+        "",
+        "| # | 协议 | 服务器地址 | TCP 延迟 |",
+        "| :--- | :--- | :--- | :--- |",
+        *top_rows,
+        "",
+        "<details>",
+        "<summary>展开复制 Top 15 节点链接</summary>",
+        "",
+        f"{fence}text",
+        *top_links,
+        fence,
+        "",
+        "</details>",
+        "",
+    ]
+    Path("README.md").write_text("\n".join(lines), encoding="utf-8")
 
-> GitHub 节点自动聚合、延迟检测与失效服务器自动清理工作台（每日 03:00 自动更新）
 
-## 快速入口
+def main():
+    sources = load_sources()
+    raw_links = set()
 
-- **交互管理网页**：[{PAGES_URL}]({PAGES_URL})
-- **Base64 订阅链接（推荐导入客户端）**：`{RAW_BASE}/sub_base64.txt`
-- **纯文本节点列表**：`{RAW_BASE}/nodes.txt`
-- **状态 JSON**：`{RAW_BASE}/status.json`
+    for url in sources:
+        try:
+            body = decode_if_base64(fetch_text(url))
+            for line in body.splitlines():
+                line = line.strip()
+                if SCHEME_RE.match(line):
+                    raw_links.add(line)
+        except Exception as exc:
+            print(f"[WARN] 拉取失败 {url}: {exc}")
 
-## 最新状态
+    alive = []
+    if raw_links:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            for res in pool.map(check_tcp, raw_links):
+                if res:
+                    alive.append(res)
 
-| 指标 | 数值 |
-| :--- | :--- |
-| 最后更新时间 | `{local_time}` |
-| 启用订阅源数 | {sources_count} |
-| 总抓取节点数 | {total_fetched} |
-| 存活可用节点 | **{alive_count}** |
-| 已自动移除失效 | {removed_count} |
-| 平均 TCP 延迟 | {avg_ms} ms（阈值 `{int(TIMEOUT_SEC * 1000)} ms`） |
+    alive.sort(key=lambda x: x[0])
+    node_lines = [x[4] for x in alive]
+    plain = "\n".join(node_lines) + ("\n" if node_lines else "")
+    now_utc = datetime.now(timezone.utc)
 
-## 协议分布
+    Path("nodes.txt").write_text(plain, encoding="utf-8")
+    Path("sub_base64.txt").write_text(
+        base64.b64encode(plain.encode("utf-8")).decode("ascii"),
+        encoding="utf-8",
+    )
+    Path("status.json").write_text(
+        json.dumps(
+            {
+                "updated_at": now_utc.isoformat(),
+                "sources_count": len(sources),
+                "total_fetched": len(raw_links),
+                "alive_count": len(node_lines),
+                "removed_count": len(raw_links) - len(node_lines),
+                "timeout_ms": int(TIMEOUT_SEC * 1000),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    write_readme(len(sources), len(raw_links), alive, now_utc)
+    print(f"完成：抓取 {len(raw_links)}，存活 {len(node_lines)}，移除 {len(raw_links) - len(node_lines)}")
 
-| 协议 | 存活数量 |
-| :--- | :--- |
-{proto_rows}
 
-## 延迟最低 Top 15
+if __name__ == "__main__":
+    main()
 
-| # | 协议 | 服务器地址 | TCP 延迟 |
-| :--- | :--- | :--- | :--- |
-{top_rows}
-
-<details>
-<summary>展开复制 Top 15 节点链接</summary>
-
-```text
-{top_links}
 
