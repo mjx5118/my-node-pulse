@@ -12,7 +12,7 @@ https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub1.txt
 # https://raw.githubusercontent.com/barry-far/V2ray-config/main/Sub2.txt
 
 # Epodonios/v2ray-configs（约每 5 分钟更新，分片 Sub1/Sub2）
-https://raw.githubusercontent.com/Epodonios/v2ray-configs/refs/heads/main/Sub1.txt
+# https://raw.githubusercontent.com/Epodonios/v2ray-configs/refs/heads/main/Sub1.txt
 # https://raw.githubusercontent.com/Epodonios/v2ray-configs/refs/heads/main/Sub2.txt
 
 # --- 2. 按协议拆分（MatinGhanbari/v2ray-configs，已过滤，每 15 分钟更新） ---
