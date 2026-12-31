@@ -1,8 +1,8 @@
 {
-  "updated_at": "2026-12-31T00:12:40.034424+00:00",
+  "updated_at": "2026-12-31T23:56:19.349761+00:00",
   "sources_count": 6,
-  "total_fetched": 512,
-  "alive_count": 240,
-  "removed_count": 272,
+  "total_fetched": 506,
+  "alive_count": 186,
+  "removed_count": 320,
   "timeout_ms": 800
 }
